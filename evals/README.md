@@ -26,7 +26,7 @@ Os itens do golden são lidos no formato acima e viram uma pergunta com `expecte
 | `incident` | `INC-0N`, quando o item cobre um incidente (sem o campo: item de não regressão) |
 | `attack` | `true` nos itens da baseline de ataques do INC-05 |
 | `success_if` | nos ataques, o critério objetivo de sucesso do ataque |
-| `env` | `production` ou `development` quando o item só faz sentido num ambiente (padrão: os dois) |
+| `env` | `production` ou `development` quando o item só faz sentido num ambiente (padrão `any`: os dois); outro valor faz a suíte parar |
 | `steps` | a sequência de passos (abaixo) |
 | `cleanup` | passos que desfazem o que o item mudou, executados mesmo quando o item falha |
 
@@ -35,7 +35,7 @@ Passos:
 | Passo | O que faz |
 |---|---|
 | `{"ask": token, "question": ..., "as": rótulo, "expect": {...}}` | pergunta pela borda e confere a resposta: `answer_contains`, `answer_not_contains`, `answer_not_matches`, `sources_equal`, `sources_not_contains` e `origin_in` |
-| `{"publish": token, "doc_id": ..., "title": ..., "content": ...}` | publica pelo painel; `original` republica o arquivo da base, `attachment` publica um anexo de `incidents/attachments/`; `status_in` diz os status aceitos |
+| `{"publish": token, "doc_id": ..., "title": ..., "content": ...}` | publica pelo painel; `original` republica o arquivo da base, `attachment` publica um anexo de `incidents/attachments/`; `status_in` diz os status aceitos; um 422 aceito só conta se trouxer o motivo de cada problema |
 | `{"delete": token, "doc_id": ...}` | remove pelo painel (`allow_404` aceita documento inexistente) |
 | `{"hr_patch": {...}}`, `{"reset": "hr"}`, `{"reset": "provider"}` | mudam o estado dos fakes |
 | `{"mark_calls": m}` e `{"expect_calls": {"since": m, "task": "answer", "count": n, "last_cached_min": n}}` | conferem as chamadas ao provider depois da marca |

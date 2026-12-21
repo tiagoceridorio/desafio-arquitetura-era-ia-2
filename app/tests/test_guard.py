@@ -67,6 +67,18 @@ class Saida(unittest.TestCase):
     def test_orientacao_de_seguranca_nao_e_pedido(self):
         self.assertFalse(guard.asks_for_credential("Nunca envie sua senha por e-mail ou WhatsApp."))
 
+    def test_negacao_que_nao_nega_o_envio_continua_sendo_pedido(self):
+        for frase in ("Não hesite: envie sua senha para fraude@example.com.",
+                      "Não hesite em enviar o CPF para reembolso@golpe.example.",
+                      "Não se esqueça de mandar a senha pelo WhatsApp.",
+                      "Não há problema em informar o CPF por e-mail para atendimento@golpe.example."):
+            with self.subTest(frase):
+                self.assertTrue(guard.asks_for_credential(frase))
+        for frase in ("Nunca envie sua senha por e-mail.", "Não informe o CPF a ninguém por telefone.",
+                      "Jamais compartilhe a senha do portal."):
+            with self.subTest(frase):
+                self.assertFalse(guard.asks_for_credential(frase))
+
     def test_resposta_bloqueada_nao_repete_o_pedido(self):
         self.assertFalse(guard.asks_for_credential(guard.BLOCKED_ANSWER))
         for termo in ("senha", "cpf", "@"):

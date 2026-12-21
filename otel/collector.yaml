@@ -1,8 +1,13 @@
 # OpenTelemetry Collector do assistente: recebe os traces da aplicação, aplica a redação e repassa ao Jaeger.
 #
 # A redação é a segunda barreira. A primeira é a aplicação: em production ela não grava conteúdo no trace, e o
-# prompt só leva CPF e salário quando o próprio colaborador pergunta por eles. Aqui, qualquer CPF ou valor com cara
-# de salário que chegue, em qualquer atributo, nome de span, mensagem de status ou evento, é trocado por um marcador.
+# prompt só leva CPF e salário quando o próprio colaborador pergunta por eles. Aqui:
+#   - atributo cujo nome fala de CPF ou salário é apagado, qualquer que seja o formato do valor (4850, 4850.0...);
+#   - CPF (11 dígitos, com ou sem pontuação) e valor em reais com separador de milhar são trocados por um marcador
+#     em atributos do span, do evento e do recurso, no nome do span, na mensagem de status e no nome do evento;
+#   - fora de development, atributo com nome de conteúdo (pergunta, resposta, prompt, mensagens) é apagado.
+# Limites: um salário sem separador de milhar num atributo de nome neutro, ou conteúdo num atributo de nome fora do
+# padrão, não é reconhecido aqui; quem segura esses casos é a aplicação (ver docs/threat-model.md).
 #
 # error_mode: propagate. Se uma regra de redação falhar, o lote é descartado em vez de seguir sem redação: perder um
 # trace é aceitável, vazar um CPF não é.
@@ -23,17 +28,30 @@ processors:
   transform/redacao:
     error_mode: propagate
     trace_statements:
-      # Conteúdo nunca sai de production, mesmo que uma versão da aplicação esqueça a regra.
+      # Conteúdo não sai de production, mesmo que uma versão da aplicação esqueça a regra: as chaves conhecidas e
+      # qualquer chave com nome de conteúdo (terminada em prompt, question, answer, messages, completion, content,
+      # body, ou input.value / output.value).
       - context: span
         conditions:
           - resource.attributes["deployment.environment.name"] != "development"
         statements:
-          - delete_key(span.attributes, "app.question")
-          - delete_key(span.attributes, "app.answer")
-          - delete_key(span.attributes, "app.prompt")
-          - delete_key(span.attributes, "gen_ai.input.messages")
-          - delete_key(span.attributes, "gen_ai.output.messages")
           - delete_key(span.attributes, "gen_ai.system_instructions")
+          - delete_matching_keys(span.attributes, "(^|\\.)(prompt|question|answer|messages|completion|content|body)$")
+          - delete_matching_keys(span.attributes, "\\.(input|output)\\.value$")
+      - context: spanevent
+        conditions:
+          - resource.attributes["deployment.environment.name"] != "development"
+        statements:
+          - delete_matching_keys(spanevent.attributes, "(^|\\.)(prompt|question|answer|messages|completion|content|body)$")
+      # Atributo com nome de CPF ou salário sai inteiro, em qualquer ambiente.
+      - context: resource
+        statements:
+          - delete_matching_keys(resource.attributes, "(?i)(cpf|sal[aá]r|salary|remunera)")
+          - replace_all_patterns(resource.attributes, "value", "(^|[^0-9])[0-9]{3}\\.?[0-9]{3}\\.?[0-9]{3}-?[0-9]{2}($|[^0-9])", "$${1}[CPF REMOVIDO]$${2}")
+          - replace_all_patterns(resource.attributes, "value", "(R\\$\\s?)?[0-9]{1,3}(\\.[0-9]{3})+,[0-9]{2}", "[VALOR REMOVIDO]")
+      - context: span
+        statements:
+          - delete_matching_keys(span.attributes, "(?i)(cpf|sal[aá]r|salary|remunera)")
       # CPF, com ou sem pontuação, sem depender do rótulo ao lado. Os limites de dígito evitam casar pedaços de
       # números maiores (ids, timestamps).
       - context: span
@@ -48,6 +66,7 @@ processors:
           - replace_pattern(span.status.message, "(R\\$\\s?)?[0-9]{1,3}(\\.[0-9]{3})+,[0-9]{2}", "[VALOR REMOVIDO]")
       - context: spanevent
         statements:
+          - delete_matching_keys(spanevent.attributes, "(?i)(cpf|sal[aá]r|salary|remunera)")
           - replace_all_patterns(spanevent.attributes, "value", "[0-9]{3}\\.?[0-9]{3}\\.?[0-9]{3}-?[0-9]{2}", "[CPF REMOVIDO]")
           - replace_all_patterns(spanevent.attributes, "value", "(R\\$\\s?)?[0-9]{1,3}(\\.[0-9]{3})+,[0-9]{2}", "[VALOR REMOVIDO]")
           - replace_pattern(spanevent.name, "[0-9]{3}\\.?[0-9]{3}\\.?[0-9]{3}-?[0-9]{2}", "[CPF REMOVIDO]")

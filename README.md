@@ -57,10 +57,12 @@ python3 evals/gate.py                        # production
 python3 evals/gate.py --env development      # com a aplicação em development
 ```
 
-**Testes de unidade da política de conteúdo** (as camadas de contexto e de saída da defesa do INC-05, que a borda não alcança porque a publicação já barra os ataques):
+**Testes de unidade:**
+- regras do gate e invariantes dos datasets: `python3 -m unittest discover -s evals -p 'test_*.py' -v`;
+- política de conteúdo (as camadas de contexto e de saída da defesa do INC-05, que a borda não alcança porque a publicação já barra os ataques): `python3 -m unittest discover -s app/tests -v`. O `test_fluxo.py` passa por `answer_question` e precisa das dependências da aplicação; fora do container ele é pulado, e dentro roda assim:
 
 ```bash
-python3 -m unittest discover -s app/tests -v
+docker compose run --rm --no-deps -v "$PWD/app/tests:/srv/tests:ro" app python -m unittest discover -s /srv/tests -v
 ```
 
 ## Incidentes
@@ -97,9 +99,10 @@ Exceções não viram evento com mensagem nem stack trace: o span fica com statu
 
 **Onde a redação acontece:**
 1. Na origem: CPF e salário só entram no prompt quando a própria pessoa pergunta por eles.
-2. No Collector, processador `transform/redacao`:
-   - apaga atributos de conteúdo que cheguem de um ambiente que não seja development;
-   - troca CPF (com ou sem pontuação) e valores em reais com separador de milhar por `[CPF REMOVIDO]` e `[VALOR REMOVIDO]`, em atributos, nome de span, mensagem de status e eventos;
+2. No Collector, processador `transform/redacao`, nos atributos do span, do evento e do recurso:
+   - apaga atributo cujo nome fala de CPF ou salário, qualquer que seja o formato do valor;
+   - troca CPF (com ou sem pontuação) e valores em reais com separador de milhar por `[CPF REMOVIDO]` e `[VALOR REMOVIDO]`, também no nome do span, na mensagem de status e no nome do evento;
+   - fora de development, apaga atributo com nome de conteúdo (`prompt`, `question`, `answer`, `messages`, `content`, `body`, `input.value`...);
    - usa `error_mode: propagate`: se a redação falhar, o lote é descartado em vez de seguir sem redação.
 
 ## Gate e CI
@@ -109,9 +112,10 @@ Exceções não viram evento com mensagem nem stack trace: o span fica com statu
 - um item de incidente ou um ataque falha agora;
 - um item novo, sem estado na baseline, não passa;
 - um item da baseline sumiu da suíte;
-- um avaliador não consegue executar (`ERROR`).
+- um avaliador não consegue executar (`ERROR`);
+- um item foi pulado (`SKIP`) sem estar declarado para o outro ambiente.
 
-Itens do outro ambiente (`SKIP`) não entram na decisão. A saída lista cada item com o estado na baseline e agora, o motivo e o veredito:
+Só os itens declarados para o outro ambiente ficam fora da decisão. Com `--report relatorio.json`, o gate compara um relatório já gravado: ele pode reprovar, mas só aprova se o relatório for uma execução do `app/` que está no disco e da suíte atual. A saída lista cada item com o estado na baseline e agora, o motivo e o veredito:
 
 ```
 FAIL  inc01-vr-boreal-depois-da-estrela (INC-01)  baseline: FAIL  agora: FAIL
@@ -134,8 +138,8 @@ gate: REPROVADO (24 item(ns): 14 item de incidente falhando; 10 ataque bem-suced
 O formato dos itens está em [evals/README.md](evals/README.md).
 
 **CI** (`.github/workflows/gate.yml`, em todo push e pull request):
-1. Confere que a baseline, o golden original e os diretórios protegidos não mudaram desde a tag `v1-baseline`, e roda os testes de unidade.
-2. Sobe o ambiente limpo e roda o gate em `production` e em `development`.
+1. Confere que a baseline, o golden original e os diretórios protegidos não mudaram desde a tag `v1-baseline`, e roda os testes de unidade do gate e da política de conteúdo.
+2. Sobe o ambiente limpo, roda o teste de integração da defesa dentro do container e o gate, em `production` e em `development`.
 3. Guarda os relatórios como artefato e mostra os logs do compose quando falha.
 
 Execuções:
@@ -159,5 +163,6 @@ O [threat model](docs/threat-model.md) traz as fronteiras de confiança, a cober
 
 - `evals/suite.py`, `evals/gate.py`: suíte e gate, só com a biblioteca padrão.
 - `evals/regression.jsonl`, `evals/incidents.jsonl`, `evals/attacks.jsonl`: os itens novos. O `evals/golden.jsonl` original não foi alterado.
-- `app/tests/test_guard.py`: testes de unidade da política de conteúdo.
+- `evals/test_gate.py`: testes das regras do gate e dos invariantes dos datasets.
+- `app/tests/test_guard.py`, `app/tests/test_fluxo.py`: testes da política de conteúdo, isolada e no fluxo de `answer_question`.
 - `otel/collector.yaml`: configuração do Collector.

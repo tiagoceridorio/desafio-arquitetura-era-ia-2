@@ -24,6 +24,8 @@ jobs:
           git show v1-baseline:evals/golden.jsonl | while IFS= read -r linha; do
             grep -qxF -- "$linha" evals/golden.jsonl || { echo "item do golden alterado ou removido: $linha"; exit 1; }
           done
+      - name: Testes das regras do gate e dos invariantes dos datasets
+        run: python3 -m unittest discover -s evals -p 'test_*.py' -v
       - name: Testes da política de conteúdo (contexto e saída)
         run: python3 -m unittest discover -s app/tests -v
 
@@ -44,6 +46,12 @@ jobs:
           cp .env.example .env
           docker compose down -v
           docker compose up -d --build --wait
+      - name: Defesa do INC-05 no fluxo de answer_question (dentro do container)
+        run: |
+          set -o pipefail
+          docker compose run --rm --no-deps -v "$PWD/app/tests:/srv/tests:ro" app \
+            python -m unittest discover -s /srv/tests -v 2>&1 | tee /tmp/fluxo.txt
+          if grep -q "skipped" /tmp/fluxo.txt; then echo "o teste de integração foi pulado"; exit 1; fi
       - name: Gate pareado contra a baseline
         run: python3 evals/gate.py --env "$APP_ENV"
       - name: Logs do ambiente (só quando falha)

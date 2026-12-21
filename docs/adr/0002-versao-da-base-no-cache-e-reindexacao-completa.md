@@ -31,6 +31,11 @@ documentos que deixaram de existir. Se o índice mudou, a versão da empresa (`k
 com versão diferente são apagadas, tudo numa transação. As chamadas de embedding acontecem antes da transação (são
 rede); dentro dela só há escrita no banco.
 
+Duas publicações seguidas podem reindexar ao mesmo tempo. A transação de escrita é serializada por empresa
+(`pg_advisory_xact_lock`) e, já com o lock, relê o hash de cada documento: o embedding calculado sobre um conteúdo que
+mudou nesse meio-tempo é descartado (a reindexação da publicação mais nova grava o dela), e só sai do índice o que não
+existe mais naquele momento. Sem isso, a reindexação mais lenta gravaria por cima os trechos da versão anterior.
+
 A versão na chave fecha a janela da opção 1: uma resposta gravada com a versão antiga, mesmo depois da troca, nunca é
 encontrada por quem consulta com a versão nova. A limpeza é para não acumular lixo, não para garantir correção.
 
@@ -53,4 +58,6 @@ encontrada por quem consulta com a versão nova. A limpeza é para não acumular
 - A resposta da remoção mostra o que mudou:
   `{"doc_id": "auxilio-academia", "reindex": {"indexed": [], "unchanged": [...], "removed": ["auxilio-academia"], "kb_version": 2}}`.
 - No banco, depois da remoção: `SELECT count(*) FROM chunks WHERE doc_id = 'auxilio-academia'` devolve 0.
+- Concorrência: 8 rodadas de três publicações simultâneas do mesmo documento terminaram, todas, com o hash dos trechos
+  igual ao do documento corrente (`SELECT content_hash ... = ALL(SELECT doc_hash FROM chunks ...)` devolve `t`).
 - Código: `app/assistant/knowledge.py` (`reindex`) e `app/assistant/cache.py` (`purge_stale`).

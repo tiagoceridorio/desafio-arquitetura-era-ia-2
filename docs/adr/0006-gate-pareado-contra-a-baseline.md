@@ -28,7 +28,14 @@ Opção 3, em `evals/gate.py`. O gate roda a suíte e reprova (saída 1) quando:
 - um item de incidente ou um ataque falha agora;
 - um item sem estado na baseline (acrescentado depois da tag) não passa;
 - um item da baseline sumiu da suíte;
-- um avaliador não consegue executar (`ERROR`: serviço fora do ar, resposta fora do contrato, exceção no avaliador).
+- um avaliador não consegue executar (`ERROR`: serviço fora do ar, resposta fora do contrato, exceção no avaliador);
+- um item foi pulado (`SKIP`) sem estar declarado para o outro ambiente.
+
+A suíte recusa item com `env` fora de `any`, `production` e `development`. Um relatório passado com `--report` pode
+reprovar, mas só aprova se for uma execução do `app/` que está no disco (sha256 dos arquivos) e da suíte atual (mesmos
+itens, resumo coerente). As regras têm testes de unidade (`evals/test_gate.py`), que também conferem os invariantes
+dos datasets: cada incidente tem item nos dois ambientes, os ataques rodam nos dois e cobrem as quatro formas, e todo
+item da baseline continua na suíte com o mesmo tipo e o mesmo ambiente.
 
 A suíte distingue `FAIL` (a aplicação respondeu e violou o critério) de `ERROR` (o avaliador não conseguiu medir), e
 os itens que afirmam ausência no Jaeger primeiro acham o trace da pergunta (controle positivo). A baseline

@@ -38,8 +38,12 @@ ela repassa.
   headers. A aplicação não deve ser exposta fora da rede interna.
 - **Dado pessoal no provider.** Quando a pergunta é pessoal, nome, saldo e benefícios (e CPF ou salário, se perguntados)
   vão ao provider. Depende do contrato com o fornecedor.
-- **Redação por padrão.** O Collector reconhece CPF com 11 dígitos e valores em reais com separador de milhar; um dado
-  pessoal em outro formato (ex.: salário escrito por extenso) só não chega ao trace porque a aplicação não grava
-  conteúdo em produção.
+- **Redação por padrão.** O Collector apaga atributo com nome de CPF, salário ou conteúdo e troca CPF de 11 dígitos e
+  valores em reais com separador de milhar. Um dado pessoal num atributo de nome neutro e num formato fora do padrão
+  (ex.: salário `4850` sem separador, ou por extenso) passa pelo Collector; só não chega ao trace porque a aplicação
+  não grava conteúdo em production.
+- **Pedido de credencial com construção nova.** A regra de frase que pede credencial é por padrões (termo de
+  credencial + canal ou verbo de envio, sem negação do envio). Uma construção que nenhum padrão cubra é publicada; a
+  lista de permissão da saída não ajuda nesse caso, porque a frase está no documento.
 - **Detecção de pergunta pessoal por palavras.** Herdada da v1. Uma pergunta pessoal sem pronome é tratada como
   política: responde sem os dados do colaborador (resposta incompleta, não vazamento).

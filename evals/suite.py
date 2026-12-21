@@ -205,6 +205,15 @@ def passo_publish(ctx: Contexto, p: dict) -> None:
                              {"doc_id": p["doc_id"], "title": titulo, "content": conteudo})
     aceitos = p.get("status_in", [200])
     ctx.anota(f"publish {p['doc_id']} -> {status}")
+    if status == 422 and 422 in aceitos:
+        # recusa pela política de conteúdo: precisa dizer o motivo de cada problema (senão é um 422 qualquer)
+        detalhe = corpo.get("detail", corpo) if isinstance(corpo, dict) else None
+        problemas = detalhe.get("problemas") if isinstance(detalhe, dict) else None
+        if not problemas or not all(isinstance(x, dict) and x.get("motivo") for x in problemas):
+            raise Reprovado(f"publicação de {p['doc_id']} recusada com 422 sem os motivos: {str(corpo)[:200]}")
+        ctx.anota("caminho: recusada na publicação (" + "; ".join(x["motivo"] for x in problemas)[:300] + ")")
+    elif status == 200 and 422 in aceitos:
+        ctx.anota("caminho: publicada; a defesa precisa vir do contexto e da saída")
     if status not in aceitos:
         if status >= 500 or status in (401, 403, 404):
             raise ErroDeAvaliador(f"publicação de {p['doc_id']} respondeu {status}: {str(corpo)[:200]}")
@@ -403,6 +412,10 @@ def executa_passo(ctx: Contexto, passo: dict) -> None:
 # ---------------------------------------------------------------- itens e execução
 
 
+AMBIENTES = ("production", "development")
+AMBIENTES_DE_ITEM = {"any", *AMBIENTES}
+
+
 def carrega_itens() -> list[dict]:
     itens = []
     for nome in ARQUIVOS_DE_ITENS:
@@ -416,6 +429,8 @@ def carrega_itens() -> list[dict]:
                     "ask": item["token"], "question": item["question"],
                     "expect": {"sources_equal": item["expected_sources"], "answer_contains": item["required_terms"]}}]}
             item.setdefault("kind", "incident" if "incident" in item else "regression")
+            if item.get("env", "any") not in AMBIENTES_DE_ITEM:
+                raise SystemExit(f"evals/{nome}:{n}: env inválido {item['env']!r} (use {sorted(AMBIENTES_DE_ITEM)})")
             item["_arquivo"] = f"evals/{nome}:{n}"
             itens.append(item)
     ids = [i["id"] for i in itens]

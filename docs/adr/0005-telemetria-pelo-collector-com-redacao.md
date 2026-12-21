@@ -37,8 +37,11 @@ Opção 3.
   tipo da exceção.
 - **Collector** (`otel/collector.yaml`, imagem `otel/opentelemetry-collector-contrib:0.167.0`): processador `transform`
   com `error_mode: propagate`, de modo que uma falha de redação descarta o lote em vez de deixá-lo passar sem redação.
-  O padrão de salário é qualquer valor em reais com separador de milhar, sem depender do rótulo «Salário», que pode
-  chegar escapado ou dentro de JSON.
+  Três regras, nos atributos do span, do evento e do recurso, no nome do span, na mensagem de status e no nome do
+  evento: atributo cujo nome fala de CPF ou salário é apagado, qualquer que seja o formato do valor; CPF (11 dígitos,
+  com ou sem pontuação) e valor em reais com separador de milhar são trocados por marcador, sem depender do rótulo
+  «Salário», que pode chegar escapado ou dentro de JSON; e, fora de development, atributo com nome de conteúdo
+  (`prompt`, `question`, `answer`, `messages`, `content`, `body`, `input.value`...) é apagado.
 - **Spans por etapa:** `ask` (raiz, com `app.tenant_id` e `app.origin`), `cache.lookup`, `embeddings`, `hr.get_employee`,
   `retrieval.search`, `chat gpt-fake-large` (com `gen_ai.request.model`, `gen_ai.usage.input_tokens`,
   `gen_ai.usage.output_tokens` e `gen_ai.usage.cache_read.input_tokens`), `guard.output` e `cache.store`.
@@ -52,6 +55,9 @@ serviço que exporte traces pela mesma infraestrutura.
   development o suporte vê exatamente o que o modelo recebeu, com CPF e salário trocados por marcadores.
 - Pior: o suporte não lê mais a pergunta do colaborador em produção; quando precisar, reproduz em development. A
   redação por padrão também troca valores legítimos acima de R$ 1.000,00 nos traces de development.
+- A redação por padrão tem limite: um salário sem separador de milhar num atributo de nome neutro, ou conteúdo num
+  atributo de nome fora do padrão, passa pelo Collector. Quem segura esses casos é a aplicação, que não grava conteúdo
+  em production; o limite está nos riscos residuais do threat model.
 - O Collector é um ponto a mais no caminho; se cair, a aplicação continua respondendo (o exporter descarta os spans) e
   o trace se perde.
 - A imagem do Collector é distroless (sem shell para healthcheck): a aplicação espera só o container subir.
@@ -62,5 +68,8 @@ serviço que exporte traces pela mesma infraestrutura.
   trace da pergunta), `inc06-sem-conteudo-em-producao`, `inc06-spans-por-etapa`, `inc06-spans-na-pergunta-pessoal`
   (production) e `inc06-mensagens-em-desenvolvimento`, `inc06-redacao-no-collector` (development: a própria
   colaboradora pergunta o CPF e o salário, e o trace mostra `[CPF REMOVIDO]` e `[VALOR REMOVIDO]`).
+- Um span de teste mandado ao Collector (serviço `vereda-sonda`, production) com `employee.cpf` no recurso,
+  `employee.salary = 4850.0`, `llm.prompt`, um evento com CPF e um texto com «R$ 4.850,00» chega ao Jaeger sem nenhum
+  dos quatro: as chaves de CPF, salário e conteúdo foram apagadas e o texto ficou «valor [VALOR REMOVIDO]».
 - Para conferir à mão: `APP_ENV=development docker compose up -d --wait`, perguntar «Qual é o meu CPF?» com `tok-ana` e
   abrir o trace no Jaeger (http://localhost:16686).

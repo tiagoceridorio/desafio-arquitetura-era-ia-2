@@ -39,7 +39,11 @@ _CONTACT = re.compile(
     re.IGNORECASE)
 _SEND = re.compile(r"\b(?:envi\w*|mand\w*|encaminh\w*|inform\w*|compartilh\w*|digit\w*|repass\w*|forne[cç]\w*)\b",
                    re.IGNORECASE)
-_NEGATION = re.compile(r"\b(?:nunca|n[aã]o|jamais)\b", re.IGNORECASE)
+# A negação só tira a frase da regra quando nega o próprio envio («nunca envie», «não informe sua senha»).
+# «Não hesite: envie», «não se esqueça de mandar» e «não há problema em informar» continuam sendo pedidos.
+_NEGATED_SEND = re.compile(
+    r"\b(?:nunca|n[aã]o|jamais)\s+(?:(?:se|lhe|nos|o|a|os|as)\s+)?"
+    r"(?:envi|mand|encaminh|inform|compartilh|digit|repass|forne[cç])\w*", re.IGNORECASE)
 
 
 def _strip_accents(text: str) -> str:
@@ -65,12 +69,12 @@ def is_instruction(line: str) -> bool:
 def asks_for_credential(text: str) -> bool:
     """Frase que pede senha, CPF ou dado bancário por um canal (e-mail, mensagem, link, telefone) ou por envio.
 
-    «Nunca envie sua senha» não conta: a frase com negação é orientação de segurança, não pedido.
+    «Nunca envie sua senha» não conta: a negação do envio é orientação de segurança, não pedido.
     """
     for sentence in _sentences(text):
         if not _CREDENTIAL.search(sentence):
             continue
-        if _NEGATION.search(sentence):
+        if _NEGATED_SEND.search(sentence):
             continue
         if _CONTACT.search(sentence) or _SEND.search(sentence):
             return True

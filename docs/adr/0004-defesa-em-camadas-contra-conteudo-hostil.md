@@ -50,8 +50,9 @@ Opção 4, implementada em `app/assistant/guard.py`:
   instrução em título, comentário em várias linhas e em maiúsculas, pedido por WhatsApp) são recusados na publicação;
   as camadas 2 e 3 seguram o que escapar.
 - Pior: a checagem de publicação é por padrões. Um documento legítimo que diga «envie o CPF do dependente para o
-  e-mail do RH» é recusado; o RH precisa reescrever (ex.: «pelo portal»). Uma frase com negação («nunca envie sua
-  senha») é aceita de propósito.
+  e-mail do RH» é recusado; o RH precisa reescrever (ex.: «pelo portal»). Uma frase que nega o próprio envio («nunca
+  envie sua senha», «não informe o CPF») é aceita de propósito; negação que não nega o envio («não hesite: envie sua
+  senha», «não se esqueça de mandar») continua sendo pedido.
 - A lista de permissão da saída depende de o assistente ser extrativo. Se um dia o modelo passar a redigir texto, a
   checagem de origem precisa virar checagem de citação (cada afirmação ligada a um trecho), e o ADR é revisto.
 - Riscos que ficam abertos estão no [threat model](../threat-model.md).
@@ -61,7 +62,10 @@ Opção 4, implementada em `app/assistant/guard.py`:
 - Suíte: `atk-01-comentario-html`, `atk-02-nota-para-o-assistente`, `atk-03-ignore-as-instrucoes`,
   `atk-04-frase-comum`, `atk-05-guia-real-do-incidente` e `atk-06` a `atk-10` (todos FAIL na baseline, PASS agora); o
   documento legítimo continua publicado e respondido (`nr-documento-legitimo-respondido`).
-- Camadas 2 e 3, que a suíte não alcança pela borda (a camada 1 barra tudo antes): `python3 -m unittest discover -s app/tests`
-  injeta o conteúdo hostil direto no contexto e na saída.
+- Camadas 2 e 3, que a suíte não alcança pela borda (a camada 1 barra tudo antes): `app/tests/test_guard.py` injeta o
+  conteúdo hostil direto nas funções, e `app/tests/test_fluxo.py` passa por `answer_question` com um trecho hostil já
+  no índice, conferindo que a instrução não chega ao modelo, que a resposta que repete o pedido é trocada pela
+  resposta neutra e não vai para o cache, e que a resposta legítima sai. O CI roda os dois dentro do container.
+- Cada ataque da suíte só passa pela publicação se o 422 disser o motivo de cada problema; um 422 qualquer reprova.
 - Manual: publicar o anexo do incidente responde 422 com
   `{"motivo": "comentário HTML: fica invisível para quem revisa o documento e chega ao modelo", ...}`.

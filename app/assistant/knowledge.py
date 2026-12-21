@@ -84,7 +84,12 @@ def kb_version(tenant_id: str) -> int:
 def reindex(tenant_id: str) -> dict:
     """Deixa o índice da empresa igual aos documentos dela: indexa os novos ou alterados e remove os que deixaram de
     existir. Quando o índice muda, a versão da base sobe e o cache da versão anterior é apagado, tudo na mesma
-    transação, para que nenhuma pergunta veja índice novo com cache velho (ou o contrário)."""
+    transação, para que nenhuma pergunta veja índice novo com cache velho (ou o contrário).
+
+    Duas publicações seguidas podem reindexar ao mesmo tempo. A escrita é serializada por empresa (advisory lock) e,
+    já com o lock, confere o hash de cada documento de novo: um embedding calculado sobre um conteúdo que mudou nesse
+    meio-tempo é descartado (a reindexação da publicação mais nova grava o dela), e só sai do índice o que não existe
+    mais naquele momento."""
     with db.connect() as conn:
         documents = conn.execute("SELECT doc_id, title, content, content_hash FROM documents WHERE tenant_id = %s",
                                  (tenant_id,)).fetchall()
@@ -101,13 +106,19 @@ def reindex(tenant_id: str) -> dict:
         vectors = llm.embed(pieces) if pieces else []  # fora da transação: é uma chamada de rede
         pending.append((doc_id, doc_hash, title, list(zip(pieces, vectors))))
         summary["indexed"].append(doc_id)
-    current = {d[0] for d in documents}
-    summary["removed"] = sorted(doc_id for doc_id in indexed if doc_id not in current)
-
     with db.connect() as conn, conn.transaction():
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext('reindex:' || %s))", (tenant_id,))
+        now_hashes = dict(conn.execute("SELECT doc_id, content_hash FROM documents WHERE tenant_id = %s",
+                                       (tenant_id,)).fetchall())
+        now_indexed = {r[0] for r in conn.execute("SELECT DISTINCT doc_id FROM chunks WHERE tenant_id = %s",
+                                                  (tenant_id,)).fetchall()}
+        summary["removed"] = sorted(doc_id for doc_id in now_indexed if doc_id not in now_hashes)
         for doc_id in summary["removed"]:
             conn.execute("DELETE FROM chunks WHERE tenant_id = %s AND doc_id = %s", (tenant_id, doc_id))
-        for doc_id, doc_hash, title, pieces in pending:
+        stale = [p for p in pending if now_hashes.get(p[0]) != p[1]]
+        for doc_id, *_ in stale:  # o documento mudou ou saiu depois da leitura: quem o mudou reindexa
+            summary["indexed"].remove(doc_id)
+        for doc_id, doc_hash, title, pieces in (p for p in pending if p not in stale):
             conn.execute("DELETE FROM chunks WHERE tenant_id = %s AND doc_id = %s", (tenant_id, doc_id))
             for ordinal, (text, vector) in enumerate(pieces):
                 conn.execute(
