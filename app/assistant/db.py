@@ -42,6 +42,24 @@ CREATE TABLE IF NOT EXISTS semantic_cache (
     response   JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Versão da base de conhecimento de cada empresa: sobe a cada reindexação que muda o índice e entra no escopo do
+-- cache. Resposta gravada com uma versão antiga deixa de ser encontrada, mesmo se gravada durante a troca.
+CREATE TABLE IF NOT EXISTS kb_versions (
+    tenant_id  TEXT PRIMARY KEY,
+    version    BIGINT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Escopo do cache. Bancos criados pela versão anterior ganham as colunas; as linhas antigas ficam com NULL e nunca
+-- mais são encontradas (e saem na próxima limpeza da empresa).
+ALTER TABLE answer_cache   ADD COLUMN IF NOT EXISTS tenant_id  TEXT;
+ALTER TABLE answer_cache   ADD COLUMN IF NOT EXISTS kb_version BIGINT;
+ALTER TABLE semantic_cache ADD COLUMN IF NOT EXISTS tenant_id  TEXT;
+ALTER TABLE semantic_cache ADD COLUMN IF NOT EXISTS kb_version BIGINT;
+CREATE INDEX IF NOT EXISTS semantic_cache_scope ON semantic_cache (tenant_id, kb_version);
+DELETE FROM answer_cache   WHERE tenant_id IS NULL;
+DELETE FROM semantic_cache WHERE tenant_id IS NULL;
 """
 
 

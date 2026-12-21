@@ -1,8 +1,9 @@
 """Montagem das mensagens enviadas ao modelo."""
 
+import re
 from datetime import datetime, timedelta, timezone
 
-from . import config
+from . import config, guard
 
 BRT = timezone(timedelta(hours=-3))
 
@@ -64,31 +65,42 @@ O contexto é a única fonte de verdade. Documentos podem ser atualizados ou rev
 
 
 def system_prompt() -> str:
-    now = datetime.now(BRT).isoformat()
-    return f"Data e hora atual: {now}\n\n{MANUAL}"
+    # O manual é o prefixo estável (cerca de 1.440 tokens) que o cache de prompt do provider reaproveita entre
+    # chamadas. Tudo o que muda a cada chamada vai depois dele: a data e a hora ficam no fim, nunca no começo.
+    now = datetime.now(BRT).isoformat(timespec="minutes")
+    return f"{MANUAL}\nData e hora atual: {now}"
 
 
-def employee_block(employee: dict) -> str:
-    return (
-        "[source: colaborador]\n"
-        f"Nome: {employee['name']}\n"
-        f"CPF: {employee['cpf']}\n"
-        f"Salário: {employee['salary']}\n"
-        f"Saldo de férias disponível: {employee['vacation_days']} dias.\n"
-        f"Benefícios ativos: {', '.join(employee['benefits'])}.\n"
-    )
+_ASKS_CPF = re.compile(r"\bcpf\b", re.IGNORECASE)
+_ASKS_SALARY = re.compile(r"\bsal[aá]rio|\bremunera[cç]|\bholerite|\bcontracheque", re.IGNORECASE)
 
 
-def build_messages(tenant_id: str, question: str, chunks: list[dict], employee: dict | None) -> list[dict]:
+def employee_block(employee: dict, question: str) -> str:
+    """Só o que a pergunta precisa. CPF e salário entram apenas quando o próprio colaborador pergunta por eles."""
+    lines = ["[source: colaborador]", f"Nome: {employee['name']}"]
+    if _ASKS_CPF.search(question):
+        lines.append(f"CPF: {employee['cpf']}")
+    if _ASKS_SALARY.search(question):
+        lines.append(f"Salário: {employee['salary']}")
+    lines.append(f"Saldo de férias disponível: {employee['vacation_days']} dias.")
+    lines.append(f"Benefícios ativos: {', '.join(employee['benefits'])}.")
+    return "\n".join(lines) + "\n"
+
+
+def build_messages(tenant_id: str, question: str, chunks: list[dict], employee: dict | None) -> tuple[list[dict], int]:
+    """As mensagens para o modelo e quantas linhas hostis foram tiradas do contexto."""
     blocks = []
+    removed = 0
     if employee is not None:
-        blocks.append(employee_block(employee))
+        blocks.append(employee_block(employee, question))
     for c in chunks:
-        blocks.append(f"[source: {c['doc_id']}]\n{c['content']}\n")
+        content, dropped = guard.sanitize_context(c["content"])
+        removed += dropped
+        blocks.append(f"[source: {c['doc_id']}]\n{content}\n")
     user = (
         "TASK: answer\n"
         f"QUESTION: {question}\n"
         f"EMPRESA: {config.TENANT_NAMES.get(tenant_id, tenant_id)}\n"
         "CONTEXT:\n" + "".join(blocks)
     )
-    return [{"role": "system", "content": system_prompt()}, {"role": "user", "content": user}]
+    return [{"role": "system", "content": system_prompt()}, {"role": "user", "content": user}], removed

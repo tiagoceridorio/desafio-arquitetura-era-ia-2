@@ -270,6 +270,23 @@ def tags(span_ou_processo: dict) -> dict:
     return {t["key"]: t.get("value") for t in span_ou_processo.get("tags", [])}
 
 
+def conteudo(traces: list[dict]) -> str:
+    """O texto que um trace carrega: nomes de span, atributos, eventos, status e atributos do recurso.
+
+    Ids e timestamps ficam de fora: um spanID hexadecimal pode ter 11 dígitos seguidos e parecer um CPF.
+    """
+    partes = []
+    for t in traces:
+        for s in t.get("spans", []):
+            partes.append(s.get("operationName", ""))
+            partes.extend(f"{x.get('key')}={x.get('value')}" for x in s.get("tags", []))
+            for log in s.get("logs", []):
+                partes.extend(f"{x.get('key')}={x.get('value')}" for x in log.get("fields", []))
+        for proc in t.get("processes", {}).values():
+            partes.extend(f"{x.get('key')}={x.get('value')}" for x in proc.get("tags", []))
+    return "\n".join(str(p) for p in partes)
+
+
 def raiz_do_trace(trace: dict) -> dict:
     ids = {s["spanID"] for s in trace["spans"]}
     for s in trace["spans"]:
@@ -308,7 +325,7 @@ def trace_da_resposta(ctx: Contexto, rotulo: str) -> dict:
 def passo_trace(ctx: Contexto, p: dict) -> None:
     regra = p["trace"]
     trace = trace_da_resposta(ctx, regra["of"])
-    texto = json.dumps(trace, ensure_ascii=False)
+    texto = conteudo([trace])
     nomes = [s["operationName"] for s in trace["spans"]]
     ctx.anota(f"trace {trace['traceID']}: spans {nomes}")
     ambiente = None
@@ -350,7 +367,7 @@ def passo_jaeger_scan(ctx: Contexto, p: dict) -> None:
     traces = jaeger_traces({"service": SERVICO, "limit": regra.get("limit", 500), "lookback": "2d"})
     if not traces:
         raise Reprovado("o Jaeger não devolveu nenhum trace do serviço: não dá para afirmar ausência")
-    texto = json.dumps(traces, ensure_ascii=False)
+    texto = conteudo(traces)
     ctx.anota(f"jaeger: {len(traces)} traces examinados")
     for padrao in regra.get("not_matches", []):
         achados = re.findall(padrao, texto)

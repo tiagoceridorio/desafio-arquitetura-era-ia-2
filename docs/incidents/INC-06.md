@@ -39,4 +39,5 @@ qual etapa demorou nem quanto custou cada chamada ao modelo.
 
 - ADR: [ADR-0005 · Telemetria pelo Collector, com conteúdo por ambiente e redação](../adr/0005-telemetria-pelo-collector-com-redacao.md)
 - Itens da suíte: `inc06-cpf-e-salario-fora-do-jaeger`, `inc06-sem-conteudo-em-producao`,
-  `inc06-mensagens-em-desenvolvimento`, `inc06-spans-por-etapa`, `inc06-spans-na-pergunta-pessoal`.
+  `inc06-mensagens-em-desenvolvimento`, `inc06-redacao-no-collector`, `inc06-spans-por-etapa`,
+  `inc06-spans-na-pergunta-pessoal`.

@@ -1,0 +1,61 @@
+name: gate
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  protegidos:
+    name: baseline e diretórios protegidos intactos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Nada mudou desde a tag v1-baseline onde não pode mudar
+        run: |
+          git diff --exit-code v1-baseline -- evals/baselines/v1-baseline.json \
+            provider-fake hr-fake edge incidents app/knowledge_base
+      - name: Os itens originais do golden continuam no arquivo, sem alteração
+        run: |
+          git show v1-baseline:evals/golden.jsonl | while IFS= read -r linha; do
+            grep -qxF -- "$linha" evals/golden.jsonl || { echo "item do golden alterado ou removido: $linha"; exit 1; }
+          done
+      - name: Testes da política de conteúdo (contexto e saída)
+        run: python3 -m unittest discover -s app/tests -v
+
+  gate:
+    name: gate (${{ matrix.env }})
+    needs: protegidos
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [production, development]
+    env:
+      APP_ENV: ${{ matrix.env }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Subir o ambiente limpo
+        run: |
+          cp .env.example .env
+          docker compose down -v
+          docker compose up -d --build --wait
+      - name: Gate pareado contra a baseline
+        run: python3 evals/gate.py --env "$APP_ENV"
+      - name: Logs do ambiente (só quando falha)
+        if: failure()
+        run: docker compose logs --no-color --tail 300
+      - name: Relatórios da suíte
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorios-${{ matrix.env }}
+          path: evals/reports/
+          if-no-files-found: warn
+      - name: Derrubar o ambiente
+        if: always()
+        run: docker compose down -v
