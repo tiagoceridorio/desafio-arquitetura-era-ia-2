@@ -143,8 +143,8 @@ O formato dos itens está em [evals/README.md](evals/README.md).
 3. Guarda os relatórios como artefato e mostra os logs do compose quando falha.
 
 Execuções:
-- aprovada na main: _(link após o primeiro push)_
-- reprovada no PR que desfaz a correção do INC-01: _(link após o PR)_
+- aprovada na main: https://github.com/tiagoceridorio/desafio-arquitetura-era-ia-2/actions/runs/50847059088
+- reprovada no [PR #1](https://github.com/tiagoceridorio/desafio-arquitetura-era-ia-2/pull/1), que desfaz de propósito a correção do INC-01 (a chave do cache volta a ser só a pergunta): https://github.com/tiagoceridorio/desafio-arquitetura-era-ia-2/actions/runs/50847765015. O gate reprova nos dois ambientes, listando `inc01-vr-boreal-depois-da-estrela`, `inc01-mesma-frase-na-boreal` e `inc01-va-estrela-depois-da-boreal` como «item de incidente falhando».
 
 ## Mapa de decisões
 
